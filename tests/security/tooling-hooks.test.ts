@@ -121,7 +121,16 @@ function runPreCommit(stubBody?: string) {
 
 describe("the pre-commit hook", () => {
   it("is executable, because git ignores a hook that is not", () => {
-    expect(statSync(PRE_COMMIT).mode & 0o111).not.toBe(0);
+    if (process.platform === "win32") {
+      // NTFS has no POSIX execute bit. Git records the mode that will ship.
+      const entry = spawnSync("git", ["ls-files", "--stage", "--", ".githooks/pre-commit"], {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+      });
+      expect(entry.stdout).toMatch(/^100755 /);
+    } else {
+      expect(statSync(PRE_COMMIT).mode & 0o111).not.toBe(0);
+    }
   });
 
   it("says the scan did not run when the pinned binary is missing", () => {

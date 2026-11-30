@@ -2,7 +2,7 @@
 
 Measurements for task group 1, taken with the harness in `spike/` (extension
 identifier `dekpcojmghilnlhgbjhcmlmjhhlchbpl`, RP ID omitted, so the relying
-party is the extension origin). Incomplete: rows marked *pending* have not been
+party is the extension origin) or the production extension where noted. Rows marked *pending* have not been
 run, and no verdict against the kill criterion is recorded until they have.
 
 ## Authenticators
@@ -13,15 +13,15 @@ run, and no verdict against the kill criterion is recorded until they have.
 | macOS 26.6.2, 1Password as passkey provider | 2026-11-21 | Chrome 158 | **Refused**: "Unable to save passkey" for `chrome-extension://…` | — | — | — | — | — | — |
 | macOS, Google Password Manager | | | *pending* | | | | | | |
 | macOS, no provider configured | | | *pending* | | | | | | |
-| Windows 11, Windows Hello | | | *pending* | | | | | | |
+| Windows 11 26H2, Windows Hello | 2026-11-30 | Chrome for Testing 153 on Windows | Enrolled and unlocked in the production extension | unmeasured | yes | yes, opened the same vault after locking | *pending* | false / unmeasured | unmeasured |
 | Linux, Google Password Manager | | | *pending* | | | | | | |
 | ChromeOS | | | *pending* | | | | | | |
 | CTAP2 security key | | | *pending* | | | | | | |
 
 Notes on the Apple Passwords row:
 
-- PRF output is not returned at create (`prfResultsAtCreate: false`); the
-  create-then-get enrolment in task 6.3 is required, not optional.
+- This run requested `prf: {}` at creation and received its first PRF output
+  from the follow-up assertion.
 - The credential is a synced passkey. Transports were `["hybrid", "internal"]`.
 - Assertions took 5.1–5.6 s wall clock including the Touch ID prompt, from a
   foreground options tab. This is not the task 1.5 timing, which measures the
@@ -47,12 +47,36 @@ log was captured. 1Password still refused to save the passkey, now for the
 published identifier, so the refusal does not depend on which identifier the
 extension has.
 
+On 2026-11-30 the owner reported that 1Password **saved** the Ostrilo passkey
+on Windows, but enrolment ended without a usable PRF output. Windows Hello
+was not the selected provider. A separate read-only check on this PC found
+Windows 11 26H2 build 26300.9457, Chrome 158 and Windows WebAuthn API v9 with
+a user-verifying platform authenticator available.
+
+With the revised request, the native Windows save dialog offered a phone or
+tablet and a security key. Local passkey saving was off for the signed-in
+Windows user. To make Windows Hello available in that dialog, turn on
+**Save passkeys to this Windows device** in Windows Settings → Accounts →
+Passkeys → Advanced options. [Microsoft's passkey settings guide](https://support.microsoft.com/en-us/accounts-billing/security/manage-your-saved-passkeys)
+
+After the owner enabled local saving, the Windows device appeared in the
+chooser. In Chrome for Testing 153.0.8010.12, the owner confirmed the native
+prompts for a disposable vault using the production extension ID. Security
+reported an enrolled, non-backup-eligible credential. After locking, the
+lock-screen button opened the unlock window and the background reported
+`isLocked: false` and `authFactor: "biometric"`. Both assertions requested
+user verification. The separate UV-discouraged measurement is still pending.
+
+The extension and spike send `prf.eval.first` at creation and use the same salt
+in the follow-up assertion. [Bitwarden's Windows Hello change](https://github.com/bitwarden/clients/pull/21998)
+documents the provider compatibility reason for supplying a creation input.
+
 ## Hosts
 
 | Host | Starts | Completes |
 |---|---|---|
-| Foreground options tab | yes | yes (Apple Passwords, macOS 26.6.2, Chrome 158) |
-| `windows.create` window (`type: "popup"`) | yes | yes (Apple Passwords, macOS 26.6.2, Chrome 158, 2026-11-25; 32 bytes, 5.6 s including Touch ID) |
+| Foreground options tab | yes | yes (Apple Passwords on macOS and Windows Hello on Windows) |
+| `windows.create` window (`type: "popup"`) | yes | yes (Apple Passwords on macOS, 5.6 s including Touch ID, and Windows Hello on Windows) |
 | Background options tab | *pending* | |
 | Action popup | yes | yes (Apple Passwords, macOS 26.6.2, Chrome 158, 2026-11-25; popup stayed open through Touch ID, same 32 bytes, 5.2 s). Not yet known for Windows Hello or Google Password Manager, whose prompts may take focus and close the popup |
 | Side panel | yes | yes (Apple Passwords, macOS 26.6.2, Chrome 158, 2026-11-25; same 32 bytes, 5.1 s). The third-party report of side-panel prompts hanging did not reproduce here |
@@ -78,15 +102,9 @@ Against the kill criterion in `proposal.md`:
 - No measured class returns the enrolled output without user verification.
 - The options tab hosts enrolment and a created window hosts unlock.
 
-Development proceeds on the assumption that Windows Hello behaves the same.
-That assumption is safe to build on because nothing in the design is
-Windows-specific: the unlock host is the created window, which Chrome permits
-on every platform, and enrolment proves a live create-then-get round trip
-before it writes anything, so an authenticator that cannot deliver fails at
-enrolment rather than later. It is not safe to release on. Before the feature
-is announced as working on Windows, the Windows 11 / Windows Hello row and its
-UV=discouraged check must be filled in; if that row leaks output without
-verification, Windows Hello is excluded.
+**Windows follow-up (2026-11-30).** Native enrolment and unlock passed with
+local passkey saving enabled. The release criterion still requires measuring
+the UV-discouraged case before announcing general Windows support.
 
 The popup and side panel also hosted the ceremony on macOS. Moving unlock out
 of the created window and into the popup is a possible later simplification,

@@ -5,7 +5,6 @@ import {
   type WebAuthnCeremony,
 } from "@/application/ports/webauthn";
 import { BIOMETRIC_PRF_LENGTH } from "@/domain/types";
-import { zeroize } from "@/domain/utils/memory";
 
 const RELYING_PARTY_NAME = "Ostrilo";
 const CREDENTIAL_NAME = "Ostrilo vault unlock";
@@ -44,21 +43,30 @@ function readBackupEligible(authenticatorData: ArrayBuffer): boolean {
   return (data[FLAGS_OFFSET] & FLAG_BACKUP_ELIGIBLE) !== 0;
 }
 
-/**
- * Copies the output into a buffer the caller owns, then clears the view the
- * browser handed over so this module leaves no second copy behind.
- */
+function prfOutputBytes(credential: PublicKeyCredential): Uint8Array | number[] | undefined {
+  const first: unknown = credential.getClientExtensionResults().prf?.results?.first;
+  if (first instanceof ArrayBuffer) return new Uint8Array(first);
+  if (ArrayBuffer.isView(first)) {
+    return new Uint8Array(first.buffer, first.byteOffset, first.byteLength);
+  }
+  // Some versions of the 1Password extension return a plain byte array.
+  if (Array.isArray(first)) return first;
+}
+
+/** Copies the assertion output for the caller and clears the browser's view. */
 function takePrfOutput(credential: PublicKeyCredential): SecretBytes {
-  const first = credential.getClientExtensionResults().prf?.results?.first;
-  if (!first) throw new CeremonyError("no_output");
-  const view = ArrayBuffer.isView(first)
-    ? new Uint8Array(first.buffer, first.byteOffset, first.byteLength)
-    : new Uint8Array(first);
+  const bytes = prfOutputBytes(credential);
+  if (!bytes) throw new CeremonyError("no_output");
   try {
-    if (view.byteLength !== BIOMETRIC_PRF_LENGTH) throw new CeremonyError("no_output");
-    return Uint8Array.from(view) as SecretBytes;
+    if (bytes.length !== BIOMETRIC_PRF_LENGTH) throw new CeremonyError("no_output");
+    if (Array.isArray(bytes)) {
+      for (const byte of bytes) {
+        if (!Number.isInteger(byte) || byte < 0 || byte > 255) throw new CeremonyError("no_output");
+      }
+    }
+    return Uint8Array.from(bytes) as SecretBytes;
   } finally {
-    zeroize(view);
+    bytes.fill(0);
   }
 }
 
@@ -141,22 +149,23 @@ export const BrowserWebAuthnCeremony: WebAuthnCeremony = {
             userVerification: "required",
             residentKey: "discouraged",
           },
-          extensions: { prf: {} },
+          // Windows Hello and some passkey managers need an evaluation input at creation.
+          extensions: { prf: { eval: { first: prfSalt } } },
         },
       })
     );
 
     const credentialId = new Uint8Array(created.rawId);
-    const response = created.response as AuthenticatorAttestationResponse;
-    const request = {
-      credentialId: Array.from(credentialId),
-      transports: response.getTransports(),
-      prfSalt: Array.from(prfSalt),
-    };
     try {
+      prfOutputBytes(created)?.fill(0);
+      const response = created.response as AuthenticatorAttestationResponse;
       const backupEligible = readBackupEligible(response.getAuthenticatorData());
-      // `prf.enabled` at creation is a claim, not a delivery. Only an output
-      // the authenticator actually returns counts.
+      const request = {
+        credentialId: Array.from(credentialId),
+        transports: response.getTransports(),
+        prfSalt: Array.from(prfSalt),
+      };
+      // Prove the same assertion used on the lock screen can recover the secret.
       const prfOutput = await this.assert(request);
       return { factor: { ...request, backupEligible }, prfOutput };
     } catch (error) {
