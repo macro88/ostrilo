@@ -92,8 +92,8 @@ about 950 packages of tooling - and an archive built there is only as
 trustworthy as everything that has ever run on it.
 
 A `vX.Y.Z` tag push or a dispatch with only `tag` rebuilds the existing tag.
-A dispatch on main with `tag` and `publish_sha` builds the exact main commit
-selected for publication.
+A dispatch on main with `tag` and `candidate_sha` builds and attests a candidate.
+Supplying the accepted Chrome ZIP's SHA-256 also requests publication.
 
 - **`build`** holds a read-only token and no OIDC token. It checks that the tag
   matches the `package.json` version, installs with `--frozen-lockfile` and no
@@ -379,21 +379,61 @@ manual store handoff.
    entry in `CHANGELOG.md`. Check the version against existing tags, releases,
    drafts and the store. Wait for successful Verify, E2E and aislop runs on
    that main SHA.
-2. Once publication is authorized, set `tag` to the reviewed `vX.Y.Z` and
-   `sha` to the full approved main commit. Dispatch **Release build** and
-   follow the matching run in Actions.
+2. Set `tag` to the proposed `vX.Y.Z` and `sha` to the full reviewed main
+   commit. Dispatch **Release build** to produce the candidate. After it
+   succeeds, set `run_id` to that run's ID. From the extension checkout:
 
    ```bash
-   gh workflow run release.yml --repo macro88/ostrilo --ref main -f tag="$tag" -f publish_sha="$sha"
+   gh workflow run release.yml --repo macro88/ostrilo --ref main -f tag="$tag" -f candidate_sha="$sha"
+   # After the candidate run succeeds:
+   packet=$(mktemp -d)
+   gh run download "$run_id" --repo macro88/ostrilo --name "ostrilo-${tag#v}" --dir "$packet"
+   (cd "$packet" && shasum -a 256 -c SHA256SUMS)
+   archive="$packet/ostrilo-${tag#v}-chrome.zip"
+   shasum -a 256 "$archive"
+   gh attestation verify "$archive" --repo macro88/ostrilo \
+     --signer-workflow macro88/ostrilo/.github/workflows/release.yml --source-digest "$sha"
    ```
 
-   CI creates the tag and GitHub release after the archives pass verification.
+3. Once verification succeeds, extract the archive into an empty directory.
+   This headed smoke test loads those files with the pinned Playwright browser.
+   Each test uses its own browser profile and a disposable identity.
+
+   ```bash
+   mkdir -p .output
+   unpacked=$(mktemp -d .output/chrome-mv3-package-XXXXXXXX)
+   unzip -q "$archive" -d "$unpacked"
+   OSTRILO_E2E_BUILD_MODE="${unpacked##*/chrome-mv3-}" OSTRILO_E2E_SKIP_BUILD=1 OSTRILO_E2E_HEADED=1 \
+     pnpm exec playwright test tests/e2e/quick-start.spec.ts tests/e2e/approval-flow.spec.ts \
+       --project=chromium-extension --workers=1 --retries=0 --output "$packet/results" \
+       --grep 'lands on Home|Deny returns|approving without remembering'
+   ```
+
+   For hands-on review, launch Chrome with a fresh user-data directory,
+   open `chrome://extensions`, enable Developer mode and choose **Load
+   unpacked** on that same directory. Exercise the changed feature. For a
+   vault or signer update, also test the public predecessor with a disposable
+   identity, then load the candidate with the same extension ID and profile.
+   Check unlock, identity and saved site rules. Record any change of ID as
+   a fresh install. Record the browser version, run ID, archive digest and
+   outcomes. A failed journey or changed candidate needs a fresh check.
+
+4. Once the package is accepted and GitHub publication is authorized, use
+   the SHA-256 recorded for that Chrome ZIP as `tested_chrome_sha256`.
+
+   ```bash
+   gh workflow run release.yml --repo macro88/ostrilo --ref main -f tag="$tag" \
+     -f candidate_sha="$sha" -f tested_chrome_sha256="$tested_chrome_sha256"
+   ```
+
+   CI verifies the rebuilt archives and checks the Chrome ZIP against the
+   accepted digest before creating the tag and GitHub release.
    A SHA mismatch at dispatch, failed check or missing versioned changelog entry stops
    publication. On interruption, inspect the run and the tag's SHA. A rerun
    can reuse its own lightweight tag. If a draft already exists, compare its
    target, notes and assets with the run before completing it. An existing
    published release can be verified directly.
-3. Resolve the public tag to the approved commit. In a fresh download directory,
+5. Resolve the public tag to the approved commit. In a fresh download directory,
    verify the files served by the versioned GitHub release.
 
    ```bash
@@ -405,7 +445,7 @@ manual store handoff.
    done
    ```
 
-4. Give Matt the verified `ostrilo-X.Y.Z-chrome.zip` for upload to the existing
+6. Give Matt the verified `ostrilo-X.Y.Z-chrome.zip` for upload to the existing
    Chrome listing. The Firefox and sources ZIPs remain available on GitHub.
    A later request for AMO submission can use these same verified archives.
 

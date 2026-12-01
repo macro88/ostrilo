@@ -109,7 +109,12 @@ test.describe("approval decisions", () => {
     await beginSignRequest(dapp, 7, "first request");
     const approvalPage = await waitForApprovalPage(extensionContext, extensionId);
     await openFirstRequest(approvalPage);
-    await approvalPage.getByRole("button", { name: "Deny", exact: true }).click();
+    // The final decision closes the approval window, sometimes before Chrome
+    // acknowledges mouse-up. The requesting page supplies the result below.
+    const deny = approvalPage.getByRole("button", { name: "Deny", exact: true });
+    await deny.click().catch((error: unknown) => {
+      if (!approvalPage.isClosed()) throw error;
+    });
 
     const outcome = await readSignOutcome(dapp);
     expect(outcome.ok).toBe(false);

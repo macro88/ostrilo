@@ -11,8 +11,12 @@ on:
       tag:
         description: "Release tag to build, for example v0.10.0"
         required: true
-      publish_sha:
-        description: "Publish from main at this full commit SHA. Leave empty to rebuild an existing tag."
+      candidate_sha:
+        description: "Build a candidate from main at this full commit SHA. Leave empty to rebuild an existing tag."
+        type: string
+        required: false
+      tested_chrome_sha256:
+        description: "Publish only if the Chrome ZIP matches this locally accepted SHA-256. Leave empty for build only."
         type: string
         required: false
 
@@ -36,13 +40,19 @@ jobs:
       - id: tag
         env:
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          PUBLISH_SHA: ${{ inputs.publish_sha }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          TESTED_CHROME_SHA256: ${{ inputs.tested_chrome_sha256 }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $TAG"; exit 1; }
           ref="refs/tags/$TAG"
-          if [[ -n "$PUBLISH_SHA" ]]; then
-            [[ "$GITHUB_REF" == "refs/heads/main" && "$PUBLISH_SHA" == "$GITHUB_SHA" ]] || {
-              echo "Publication requires dispatch on main at the specified full SHA."; exit 1;
+          if [[ -n "$TESTED_CHROME_SHA256" ]]; then
+            [[ -n "$CANDIDATE_SHA" && "$TESTED_CHROME_SHA256" =~ ^[0-9a-f]{64}$ ]] || {
+              echo "Publication requires the candidate commit and the tested Chrome ZIP's SHA-256."; exit 1;
+            }
+          fi
+          if [[ -n "$CANDIDATE_SHA" ]]; then
+            [[ "$GITHUB_REF" == "refs/heads/main" && "$CANDIDATE_SHA" == "$GITHUB_SHA" ]] || {
+              echo "Dispatch on main at the specified full candidate SHA."; exit 1;
             }
             ref="$GITHUB_SHA"
           fi
@@ -143,7 +153,7 @@ jobs:
 
   publish:
     name: Publish GitHub release
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_sha != '' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.tested_chrome_sha256 != '' && github.ref == 'refs/heads/main'
     needs: [build, attest]
     runs-on: ubuntu-latest
     defaults:
@@ -167,12 +177,15 @@ jobs:
           done
 
       - name: Verify the archives from this run
+        env:
+          TESTED_CHROME_SHA256: ${{ inputs.tested_chrome_sha256 }}
         run: |
           prefix="ostrilo-${TAG#v}"
           gh run download "$GITHUB_RUN_ID" --name "$prefix" --dir archives
           cd archives
           files=("$prefix-chrome.zip" "$prefix-firefox.zip" "$prefix-sources.zip")
           sha256sum "${files[@]}" | diff -u SHA256SUMS -
+          printf '%s  %s\n' "$TESTED_CHROME_SHA256" "$prefix-chrome.zip" | sha256sum --check -
           for file in "${files[@]}"; do
             gh attestation verify "$file" --repo "$GH_REPO" --source-digest "$GITHUB_SHA" \
               --signer-workflow "$GH_REPO/.github/workflows/release.yml"
