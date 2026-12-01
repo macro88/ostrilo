@@ -2,65 +2,48 @@
 
 ## Unreleased
 
-### Added
+## 0.11.0 — 2026-12-01
 
-- Manage each identity’s public read/write relay list in Settings → Relays. New keys publish a starter list unless you clear the checkbox before creation. Profile edits also reach your write relays. Discovery defaults to Primal, Damus and nos.lol. Rolling back leaves published lists on the network.
+### Manage where other Nostr apps find you
 
-- **Upload a profile picture or banner from Edit Profile.** Choose a file, pick
-  one of three hosts (Primal, nostr.build or nostrcheck.me) and confirm. Nothing
-  is sent until you do, there is no default host, and the window asks every
-  time. The window says what the host will see: the image, your IP address and
-  your public key. A still image is re-encoded on your device before it leaves,
-  which removes embedded details such as where a photo was taken, and its
-  longest side is capped at 2048 pixels; an animated image is sent as it is. You
-  can still paste an `https://` address instead. An upload only fills in the
-  address: your profile changes when you save it.
+Open **Settings → Relays** to publish a read/write relay list for the selected
+identity. New keys publish a starter list to your discovery relays by default.
+Clear the checkbox during key creation to skip publication. For existing and
+imported keys, you choose when to publish. Ostrilo checks for edits from
+another client before replacing a list. Profile edits also go to your write
+relays. Relays can keep a published list after you roll back or uninstall.
 
-- **Unlock with your device (Chrome).** After the first password unlock of a
-  browser session, you can unlock Ostrilo with a passkey instead of typing the
-  master password after each auto-lock. Turn it on under Settings → Security.
-  The password is never replaced: it is still asked for after a browser
-  restart, every 30 days, and for anything that reveals or changes a key.
-  Changing the password turns device unlock off. The passkey is kept by your
-  passkey provider and may sync to your other devices, so device unlock is as
-  strong as that account. Tested with Apple Passwords and Touch ID on macOS;
-  Windows Hello, Google Password Manager and security keys are untested, and
-  1Password does not save passkeys for browser extensions. Not available in
-  Firefox.
+### Upload a profile picture or banner
 
-### Changed
+In **Edit Profile**, choose a file and confirm a host for that upload. Primal,
+nostr.build and nostrcheck.me each receive the image, your IP address and your
+public key when you choose them. Ostrilo re-encodes still images on your device
+to remove embedded metadata and limits the longest side to 2048 pixels.
+Animated files keep their original metadata. Save your profile to publish the
+new image address, or paste an HTTPS image address as before.
 
-- **The image upload path that nothing could switch on is gone.** The old
-  upload field posted to a single configurable address that no screen could set,
-  and the extension's network policy still named nostr.build from when that host
-  was built in. The policy now names exactly the three hosts above, and nothing
-  else over `https://`.
-- **Every Chrome build now has the published extension ID.** A build loaded
-  unpacked used to get an ID derived from its folder, different from the one
-  the Chrome Web Store gives the published extension. Both are now
-  `nhodljdjlljpapclgcjmhajpgodanchk`. Nothing changes for an install from the
-  store. An existing unpacked install is treated by Chrome as a different
-  extension, so export its keys before loading a new build.
+### Unlock with your device in Chrome
 
-### Security
+Turn on **Settings → Security → Device unlock** to use a passkey after an
+auto-lock. You still need your master password after a browser restart, every
+30 days, and for actions that reveal or change a key. Changing the password
+turns device unlock off. Your passkey provider may sync the credential.
 
-- **Release archives are built and attested on GitHub.** From the next release,
-  GitHub Actions builds the Chrome, Firefox and source archives, tags the
-  verified commit and publishes the archives with their SHA-256 checksums.
-  Each archive carries a build-provenance attestation naming the commit and
-  workflow run that produced it. Check an archive downloaded from
-  the GitHub Release with `gh attestation verify <archive> --repo
-  macro88/ostrilo`. Two development tools, and the 129 packages they brought
-  with them, are removed from the development setup; none of them shipped in
-  the extension.
-- **Release archives are reproducible.** Two builds of the same commit now
-  produce byte-identical archives, so a rebuild from a release tag can be
-  checked against the published SHA-256. Before, every build stamped the
-  archives with the time it ran, and Mozilla's rebuild from the sources archive
-  produced a slightly different stylesheet. That stylesheet lost only rules
-  nothing in Ostrilo used; nothing looks different. Reproduction has been
-  measured on one machine so far, and the first release built on GitHub will
-  show whether a rebuild elsewhere matches too.
+Enrolment and unlock were tested with Apple Passwords and Touch ID on macOS.
+They also worked on a Windows Hello test device with local passkey saving
+enabled. Broader Windows provider coverage is still under evaluation. Firefox
+continues to use your master password.
+
+### Upgrading and verifying the download
+
+- **Chrome Web Store installs** keep their extension ID. **If you loaded
+  0.10.0 unpacked, back up every key before upgrading.** Chrome can give the
+  older build a folder-based ID. The new build uses the store ID, so Chrome
+  opens a separate vault when those IDs differ. Keep the old install until
+  you have restored and verified your keys.
+- GitHub Actions builds the Chrome, Firefox and source ZIPs from the release
+  commit. Check each archive against `SHA256SUMS` and verify its build
+  provenance with `gh attestation verify <archive> --repo macro88/ostrilo`.
 
 ## 0.10.0 — 2026-11-03
 
