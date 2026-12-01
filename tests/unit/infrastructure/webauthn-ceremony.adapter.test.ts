@@ -39,17 +39,21 @@ function authenticatorData(flags: number, length = 37): ArrayBuffer {
   return data.buffer;
 }
 
-function created(flags = FLAG_UP_UV | FLAG_BACKUP_ELIGIBLE, dataLength = 37) {
+function created({
+  flags = FLAG_UP_UV | FLAG_BACKUP_ELIGIBLE,
+  dataLength = 37,
+  first,
+}: { flags?: number; dataLength?: number; first?: ArrayBuffer | number[] } = {}) {
   return new FakePublicKeyCredential(
     {
       getTransports: () => ["internal", "hybrid"],
       getAuthenticatorData: () => authenticatorData(flags, dataLength),
     },
-    { prf: { enabled: true } }
+    { prf: { enabled: true, ...(first && { results: { first } }) } }
   );
 }
 
-function asserted(output: ArrayBuffer | undefined) {
+function asserted(output: unknown) {
   return new FakePublicKeyCredential(
     {},
     output ? { prf: { results: { first: output } } } : {}
@@ -76,7 +80,7 @@ afterEach(() => {
 
 describe("WebAuthn ceremony adapter", () => {
   describe("enrolment", () => {
-    it("creates a credential and then asserts it", async () => {
+    it("enrols a synced credential that returns its first PRF output at assertion", async () => {
       const { factor, prfOutput } = await BrowserWebAuthnCeremony.enroll(SALT);
 
       expect(create).toHaveBeenCalledTimes(1);
@@ -101,23 +105,28 @@ describe("WebAuthn ceremony adapter", () => {
         residentKey: "discouraged",
       });
       expect(publicKey.pubKeyCredParams.map((p: { alg: number }) => p.alg)).toEqual([-7, -257]);
-      // PRF is requested, but never evaluated per-credential at creation.
-      expect(publicKey.extensions).toEqual({ prf: {} });
+      expect(publicKey.extensions).toEqual({ prf: { eval: { first: SALT } } });
 
       const assertion = get.mock.calls[0][0].publicKey;
       expect(assertion).not.toHaveProperty("rpId");
       expect(assertion.userVerification).toBe("required");
-      expect(assertion.allowCredentials).toHaveLength(1);
+      expect(assertion.allowCredentials).toEqual([
+        { type: "public-key", id: CREDENTIAL_ID, transports: ["internal", "hybrid"] },
+      ]);
       expect(Array.from(assertion.extensions.prf.eval.first)).toEqual(Array.from(SALT));
     });
 
     it("reads the backup-eligible bit from the flags byte", async () => {
-      create.mockResolvedValueOnce(created(FLAG_UP_UV));
+      create.mockResolvedValueOnce(created({ flags: FLAG_UP_UV }));
       const { factor } = await BrowserWebAuthnCeremony.enroll(SALT);
       expect(factor.backupEligible).toBe(false);
     });
 
-    it("does not treat `prf.enabled` as delivery", async () => {
+    it.each([
+      { result: "prf.enabled alone", first: undefined },
+      { result: "32 bytes at creation", first: prfBuffer() },
+    ])("requires assertion output even with $result", async ({ first }) => {
+      create.mockResolvedValueOnce(created({ first }));
       get.mockResolvedValueOnce(asserted(undefined));
 
       const failure = await BrowserWebAuthnCeremony.enroll(SALT).catch((e) => e);
@@ -130,7 +139,34 @@ describe("WebAuthn ceremony adapter", () => {
       });
     });
 
-    it("refuses an output that is not exactly 32 bytes", async () => {
+    it("uses the assertion output for enrolment even when creation returns bytes", async () => {
+      const fromCreation = new Uint8Array(32).fill(0x33);
+      create.mockResolvedValueOnce(created({ first: fromCreation.buffer }));
+
+      const { factor, prfOutput } = await BrowserWebAuthnCeremony.enroll(SALT);
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(prfOutput).toEqual(new Uint8Array(32).fill(0x5a));
+      expect(fromCreation).toEqual(new Uint8Array(32));
+
+      const unlockOutput = await BrowserWebAuthnCeremony.assert(factor);
+      expect(unlockOutput).toEqual(prfOutput);
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
+    it("accepts byte arrays from a passkey provider and clears both originals", async () => {
+      const fromCreation = Array<number>(32).fill(0x33);
+      const fromAssertion = Array<number>(32).fill(0x5a);
+      create.mockResolvedValueOnce(created({ first: fromCreation }));
+      get.mockResolvedValueOnce(asserted(fromAssertion));
+
+      const { prfOutput } = await BrowserWebAuthnCeremony.enroll(SALT);
+
+      expect(prfOutput).toEqual(new Uint8Array(32).fill(0x5a));
+      expect(fromCreation).toEqual(Array<number>(32).fill(0));
+      expect(fromAssertion).toEqual(Array<number>(32).fill(0));
+    });
+
+    it("refuses an assertion output that is not exactly 32 bytes", async () => {
       get.mockResolvedValueOnce(asserted(prfBuffer(31)));
       await expect(BrowserWebAuthnCeremony.enroll(SALT)).rejects.toMatchObject({
         failure: "no_output",
@@ -138,7 +174,7 @@ describe("WebAuthn ceremony adapter", () => {
     });
 
     it("refuses authenticator data too short to hold the flags byte", async () => {
-      create.mockResolvedValueOnce(created(FLAG_UP_UV, 32));
+      create.mockResolvedValueOnce(created({ flags: FLAG_UP_UV, dataLength: 32 }));
       await expect(BrowserWebAuthnCeremony.enroll(SALT)).rejects.toMatchObject({
         failure: "no_output",
         entryMayRemain: true,
@@ -155,12 +191,15 @@ describe("WebAuthn ceremony adapter", () => {
       expect(get).not.toHaveBeenCalled();
     });
 
-    it("says an entry may remain when the assertion after creation is cancelled", async () => {
+    it("clears the creation output and reports a remaining entry when the assertion is cancelled", async () => {
+      const fromCreation = new Uint8Array(prfBuffer());
+      create.mockResolvedValueOnce(created({ first: fromCreation.buffer }));
       get.mockRejectedValueOnce(new DOMException("nope", "NotAllowedError"));
       await expect(BrowserWebAuthnCeremony.enroll(SALT)).rejects.toMatchObject({
         failure: "cancelled",
         entryMayRemain: true,
       });
+      expect(fromCreation).toEqual(new Uint8Array(32));
     });
   });
 
@@ -180,6 +219,22 @@ describe("WebAuthn ceremony adapter", () => {
       expect(Array.from(output)).toEqual(new Array(32).fill(0x5a));
       expect(output.buffer).not.toBe(fromBrowser);
       expect(new Uint8Array(fromBrowser).every((b) => b === 0)).toBe(true);
+    });
+
+    it.each([
+      { name: "a sparse array", value: Array(32) },
+      { name: "an out-of-range byte", value: [...Array(31).fill(1), 256] },
+      { name: "a negative byte", value: [...Array(31).fill(1), -1] },
+      { name: "a fractional byte", value: [...Array(31).fill(1), 0.5] },
+      { name: "a nonnumeric byte", value: [...Array(31).fill(1), "7"] },
+      { name: "a short array", value: Array(31).fill(1) },
+      { name: "an array-like object", value: { length: 32 } },
+      { name: "a number", value: 32 },
+    ])("rejects $name as PRF output", async ({ value }) => {
+      get.mockResolvedValueOnce(asserted(value));
+      await expect(BrowserWebAuthnCeremony.assert(request)).rejects.toMatchObject({
+        failure: "no_output",
+      });
     });
 
     it("reports a dismissed prompt as cancelled", async () => {

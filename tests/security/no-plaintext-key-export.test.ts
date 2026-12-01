@@ -46,7 +46,7 @@ function stripComments(source: string): string {
 }
 
 const FILES = sourceFiles(SRC_ROOT).map((file) => ({
-  file: path.relative(SRC_ROOT, file),
+  file: path.relative(SRC_ROOT, file).split(path.sep).join("/"),
   code: stripComments(readFileSync(file, "utf8")),
 }));
 

@@ -90,9 +90,10 @@ describe("key-handling surfaces render a static mark", () => {
   });
 
   it("lists every shipped document as key-handling", () => {
-    const shipped = readdirSync(path.join(REPO_ROOT, "src/extension"))
-      .filter((entry) => statSync(path.join(REPO_ROOT, "src/extension", entry)).isDirectory())
-      .map((entry) => `${entry}.html`)
+    const entrypoints = path.join(REPO_ROOT, "src/extension");
+    const shipped = readdirSync(entrypoints, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && readdirSync(path.join(entrypoints, entry.name)).length > 0)
+      .map((entry) => `${entry.name}.html`)
       .sort();
 
     expect([...KEY_HANDLING_DOCUMENTS].sort()).toEqual(shipped);
