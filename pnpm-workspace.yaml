@@ -165,6 +165,9 @@ overrides:
   # move to 6.17.1, which is in both ranges and already in the tree, rather
   # than to the lowest patched 6.16.1, which would add a version.
   qs: "6.17.1"
+  # GHSA-ghv9-86vm-4v8m affects Windows batch launches in the 7.0.x release
+  # used by ESLint and the MCP SDK. Both accept the patched 7.1.x line.
+  "cross-spawn@7": "7.1.2"
   #
   # Not overridden: esbuild GHSA-g7r4-m6w7-qqqr (low, dev-server file read on
   # Windows). The fix is 0.28.x; wxt declares ^0.27.1 and esbuild treats minor
