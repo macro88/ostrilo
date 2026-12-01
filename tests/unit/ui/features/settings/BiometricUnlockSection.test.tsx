@@ -82,6 +82,7 @@ beforeEach(() => {
 
 afterEach(() => {
   unmountAll();
+  vi.restoreAllMocks();
 });
 
 describe("BiometricUnlockSection", () => {
@@ -153,6 +154,7 @@ describe("BiometricUnlockSection", () => {
   });
 
   it("names a provider that works when the ceremony ends without a credential", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh)");
     deps.ceremony.mockRejectedValue(new CeremonyError("cancelled"));
     const container = await mount();
 
@@ -168,16 +170,21 @@ describe("BiometricUnlockSection", () => {
     expect(buttonByText(container, "Turn on")).toBeTruthy();
   });
 
-  it("says a passkey may remain when the authenticator returned no output", async () => {
+  it("explains how to choose the Windows device before saving and after a passkey returns no output", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0)");
     deps.ceremony.mockRejectedValue(new CeremonyError("no_output", true));
     const container = await mount();
 
     await click(buttonByText(container, "Turn on"));
+    expect(reauthDialog()?.textContent).toContain("Windows device");
     await confirmReauth("pw");
     await flush();
 
     expect(container.textContent).toContain("cannot be used to unlock a vault");
     expect(container.textContent).toContain("may have been saved");
+    expect(container.textContent).toContain("Save passkeys to this Windows device");
+    expect(container.textContent).not.toContain("Apple Passwords");
+    expect(deps.enroll).not.toHaveBeenCalled();
   });
 
   it("keeps the dialog open on a wrong password, and discards the passkey it made", async () => {

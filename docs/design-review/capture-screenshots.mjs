@@ -1,6 +1,7 @@
 import { chromium } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import https from "node:https";
 import fsSync from "node:fs";
 import { deflateSync } from "node:zlib";
@@ -28,7 +29,7 @@ const screenshotsRoot = path.join(cwd, "docs", "design-review", "screenshots");
 const outDir =
   theme === "dark" ? path.join(screenshotsRoot, "dark") : screenshotsRoot;
 const userDataDir = path.join(
-  "/private/tmp",
+  tmpdir(),
   `ostrilo-design-review-${theme}-${Date.now()}`
 );
 
@@ -790,6 +791,28 @@ try {
     await popup.waitForTimeout(800);
   });
 
+  // Capture these requests before the password-rotation exercise can outlast their expiry.
+  await step("approval queue populated", async () => {
+    const queue = await context.newPage();
+    await queue.setViewportSize({ width: 400, height: 600 });
+    await queue.goto(approvalUrl);
+    await queue.getByText(/Approval Inbox|Pending Approvals/).waitFor({ timeout: 15000 });
+    await screenshot(queue, "32-approval-queue-populated", { delay: 600 });
+    // Expand the second site if collapsed, then open its identity request.
+    const snortGroup = queue.locator('[data-testid="approval-origin-group"][data-origin*="snort"]');
+    if (await snortGroup.isVisible().catch(() => false)) {
+      const toggle = snortGroup.getByRole("button").first();
+      if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+      const item = snortGroup.getByText(/Identity disclosure/i).first();
+      await item.click();
+      await queue
+        .getByRole("button", { name: /Deny/i })
+        .first()
+        .waitFor({ timeout: 10000 });
+      await screenshot(queue, "33-approval-detail-disclosure", { delay: 900 });
+    }
+  });
+
   await step("23-popup-home-populated", async () => {
     await popup.reload();
     await popup.getByRole("heading", { level: 2, name: KEY_NAME }).waitFor({ timeout: 15000 });
@@ -973,27 +996,6 @@ try {
     // Wait out the backoff, then clear the counter with a verified password.
     await options.waitForTimeout(6000);
     await rpc(popup, { type: "vault.unlock", password: NEW_PASSWORD });
-  });
-
-  await step("approval queue populated", async () => {
-    const queue = await context.newPage();
-    await queue.setViewportSize({ width: 400, height: 600 });
-    await queue.goto(approvalUrl);
-    await queue.getByText(/Approval Inbox|Pending Approvals/).waitFor({ timeout: 15000 });
-    await screenshot(queue, "32-approval-queue-populated", { delay: 600 });
-    // Expand the second site if collapsed, then open its identity request.
-    const snortGroup = queue.locator('[data-testid="approval-origin-group"][data-origin*="snort"]');
-    if (await snortGroup.isVisible().catch(() => false)) {
-      const toggle = snortGroup.getByRole("button").first();
-      if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
-      const item = snortGroup.getByText(/Identity disclosure/i).first();
-      await item.click();
-      await queue
-        .getByRole("button", { name: /Deny/i })
-        .first()
-        .waitFor({ timeout: 10000 });
-      await screenshot(queue, "33-approval-detail-disclosure", { delay: 900 });
-    }
   });
 
   // A site with a remembered allow rule gets 60 silent signatures a minute. The
@@ -1196,8 +1198,9 @@ try {
       });
       return { cdp, authenticatorId };
     };
-    const turnOn = async (page) => {
+    const turnOn = async (page, { captureDialog = false } = {}) => {
       await safeClick(page.getByRole("button", { name: "Turn on", exact: true }));
+      if (captureDialog) await screenshot(page, "41e-device-unlock-save-location");
       await page.getByLabel("Password", { exact: true }).fill(CHANGED_PASSWORD);
       await safeClick(page.getByRole("button", { name: "Confirm", exact: true }));
     };
@@ -1259,7 +1262,7 @@ try {
     await bio.getByRole("button", { name: "Turn on", exact: true }).waitFor({ timeout: 10000 });
     await screenshot(bio, "41-device-unlock-off");
 
-    await turnOn(bio);
+    await turnOn(bio, { captureDialog: true });
     await bio.getByText(/cannot be used to unlock a vault/i).waitFor({ timeout: 15000 });
     await screenshot(bio, "41c-device-unlock-no-output");
     await withoutPrf.cdp.send("WebAuthn.removeVirtualAuthenticator", {

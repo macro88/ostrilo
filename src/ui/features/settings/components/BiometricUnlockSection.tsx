@@ -28,23 +28,25 @@ interface EnrolmentNotice {
   entryMayRemain: boolean;
 }
 
-/**
- * The providers named here are the ones measured in
- * `openspec/changes/add-biometric-unlock/prf-platform-matrix.md`. The code
- * cannot detect which provider the user picked, so this is copy that the
- * matrix maintains.
- */
+function passkeyLocationHint(): string {
+  if (navigator.userAgent.includes("Windows NT")) {
+    return "To use your PIN, choose “Windows device” or “Windows Hello” when saving. If that option is missing, enable “Save passkeys to this Windows device” in Windows Settings under Accounts → Passkeys → Advanced options.";
+  }
+  if (navigator.userAgent.includes("Macintosh")) {
+    return "Choose Apple Passwords when asked where to save the passkey.";
+  }
+  return "Choose a passkey provider that supports vault encryption (PRF).";
+}
+
 const NOTICE_COPY: Record<EnrolmentNotice["kind"], string> = {
-  cancelled:
-    "Nothing was set up. If your passkey provider refused, try again and choose Apple Passwords. 1Password does not save passkeys for browser extensions.",
-  no_output:
-    "That passkey provider cannot be used to unlock a vault, so nothing was set up. Apple Passwords works.",
+  cancelled: "Nothing was set up. You can try again.",
+  no_output: "That passkey cannot be used to unlock a vault. Device unlock is still off.",
   refused:
     "The vault did not accept that passkey, so nothing was set up. Try again.",
 };
 
 const ENTRY_MAY_REMAIN =
-  " A passkey named “Ostrilo vault unlock” may have been saved; you can delete it in your passkey provider.";
+  " A passkey named “Ostrilo vault unlock” may have been saved. You can delete that entry in your passkey provider.";
 
 function noticeOf(error: unknown): EnrolmentNotice {
   if (error instanceof CeremonyError) {
@@ -149,8 +151,7 @@ export function BiometricUnlockSection() {
       await reauth.request(
         {
           action: "Turn on device unlock.",
-          consequence:
-            "Your device will ask you to confirm twice: once to save a passkey, and once to use it.",
+          consequence: `You'll be asked to save a passkey and then use it once to test it. ${passkeyLocationHint()}`,
         },
         async (password) => setNotice(await enrolWithPassword(password))
       );
@@ -216,6 +217,7 @@ export function BiometricUnlockSection() {
           <SealMark icon={ShieldAlert} tone="warning" size="sm" className="mt-px" />
           <p>
             {NOTICE_COPY[notice.kind]}
+            {notice.kind !== "refused" && ` ${passkeyLocationHint()}`}
             {notice.entryMayRemain && ENTRY_MAY_REMAIN}
           </p>
         </output>

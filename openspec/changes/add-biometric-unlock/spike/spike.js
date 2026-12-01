@@ -91,10 +91,18 @@ async function create() {
       pubKeyCredParams: algorithms.map((alg) => ({ type: "public-key", alg })),
       attestation: "none",
       authenticatorSelection: { userVerification: "required", residentKey: "discouraged" },
-      extensions: { prf: {} },
+      extensions: { prf: { eval: { first: salt } } },
     },
   });
   const extensions = credential.getClientExtensionResults();
+  const output = extensions.prf?.results?.first;
+  if (ArrayBuffer.isView(output)) {
+    new Uint8Array(output.buffer, output.byteOffset, output.byteLength).fill(0);
+  } else if (output instanceof ArrayBuffer) {
+    new Uint8Array(output).fill(0);
+  } else if (Array.isArray(output)) {
+    output.fill(0);
+  }
   const transports = credential.response.getTransports();
   await writeJson(CREDENTIAL_KEY, {
     id: toBase64(credential.rawId),
@@ -108,7 +116,7 @@ async function create() {
     attachment: credential.authenticatorAttachment,
     transports,
     prfEnabled: extensions.prf?.enabled ?? null,
-    prfResultsAtCreate: extensions.prf?.results?.first !== undefined,
+    prfResultsAtCreate: output !== undefined,
     credProps: extensions.credProps ?? null,
     ...readFlags(credential.response.getAuthenticatorData()),
   };

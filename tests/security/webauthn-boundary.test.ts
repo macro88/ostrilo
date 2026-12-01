@@ -25,7 +25,7 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-const relative = (file: string) => path.relative(REPO_ROOT, file);
+const relative = (file: string) => path.relative(REPO_ROOT, file).split(path.sep).join("/");
 
 describe("WebAuthn boundary", () => {
   const files = sourceFiles(SRC).map((file) => ({

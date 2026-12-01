@@ -651,6 +651,22 @@ A headless browser has no authenticator, so each state is produced with a virtua
 - The two tracked captures (`23-popup-home-populated.png`, light and dark) were restored to their committed versions.
 - `tests/e2e/biometric-unlock.spec.ts` and `tests/e2e/accessibility.spec.ts`: passed.
 
+## Windows device unlock, 2026-11-30
+
+Reviewed Security in the Windows production build with a populated vault in
+light and Deep Ink. In the password dialog (`41e-device-unlock-save-location`),
+the Windows Hello instructions, including the Windows Settings path, fit
+on five lines above the password
+field. The input, focus ring and both buttons stay fully visible. In the
+failed-enrolment state (`41c-device-unlock-no-output`), the amber notice wraps
+to four lines and leaves the Turn on button available for a retry. Both
+captures use a virtual authenticator. The native passkey chooser is outside
+the captured extension page.
+
+Both runs completed with 84 screenshots and no skipped steps. The runner
+now photographs the two-site approval queue immediately after seeding it,
+before the requests can expire during the password-change checks.
+
 # Public relay lists
 
 Reviewed the production extension on 27 November 2026 in the light and Deep Ink themes. The populated vault held two keys and three local discovery relays.
