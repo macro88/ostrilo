@@ -21,7 +21,7 @@ without anyone noticing.
 | React Doctor | `react-doctor.yml` | pull request, push to `main` | No |
 | aislop | `aislop.yml` | pull request, push to `main` | No |
 | Badges | `badges.yml` | push to `main`, dispatch | No |
-| Release build | `release.yml` | push of a `vX.Y.Z` tag, dispatch with a tag | No |
+| Release build | `release.yml` | tag push, rebuild dispatch, or explicit publication dispatch on main | No |
 
 ### Verify
 
@@ -85,15 +85,15 @@ It reports and does not gate: the thresholds live in `verify.yml` and
 
 ### Release build
 
-`release.yml` builds the store archives from a release tag on a clean runner,
+`release.yml` builds the store archives from the selected commit on a clean runner,
 so the archive a user installs does not come from a developer machine. That
 machine runs `pnpm install`, the build, the tests and the linters every day -
 about 950 packages of tooling - and an archive built there is only as
 trustworthy as everything that has ever run on it.
 
-It runs when a `vX.Y.Z` tag is pushed, or by dispatch with an existing tag,
-which builds that tag's own source and lockfile. Two jobs, split the way Badges
-is:
+A `vX.Y.Z` tag push or a dispatch with only `tag` rebuilds the existing tag.
+A dispatch on main with `tag` and `candidate_sha` builds and attests a candidate.
+Supplying the accepted Chrome ZIP's SHA-256 also requests publication.
 
 - **`build`** holds a read-only token and no OIDC token. It checks that the tag
   matches the `package.json` version, installs with `--frozen-lockfile` and no
@@ -106,11 +106,16 @@ is:
   three lines, each a lowercase SHA-256 and one of that version's archive
   names, then records a build-provenance attestation for each archive with
   `actions/attest-build-provenance`. The attestation names the workflow, the
-  commit and the run that produced the archive.
+  workflow ref and the run. Use the publication dispatch for provenance bound
+  to the reviewed main commit. A historical rebuild dispatched from main
+  uses that workflow ref for its attestation even when checking out an older tag.
+- **`publish`** runs only on the explicit publication dispatch. It checks
+  Verify, E2E and aislop for the selected main commit, verifies the three
+  archives, creates the tag at that SHA and publishes the version's
+  changelog entry and four assets. Only this job has `contents: write`.
+  It uses runner tools, without checking out or executing project code.
 
-It does not upload to either store and does not write to the repository. No
-store credential is held in CI. [Releasing](#releasing) covers the steps that
-stay manual.
+Matt handles Chrome Web Store uploads. Store credentials stay outside CI.
 
 ## Audit threshold
 
@@ -366,26 +371,83 @@ sources archive already built, so only the unused rules left.
 
 ### Releasing
 
-1. Set `version` in `package.json`, merge, and push the tag `v<version>` from
-   that commit. `release.yml` builds it; a tag that does not match
-   `package.json` fails the run.
-2. Download the artifact from the run and check it:
+The project skill [ostrilo-release](../.agents/skills/ostrilo-release/SKILL.md)
+covers preparation, GitHub publication, the website, Nostr copy and the
+manual store handoff.
+
+1. Merge the new `package.json` version and its reviewed `## X.Y.Z — YYYY-MM-DD`
+   entry in `CHANGELOG.md`. Check the version against existing tags, releases,
+   drafts and the store. Wait for successful Verify, E2E and aislop runs on
+   that main SHA.
+2. Set `tag` to the proposed `vX.Y.Z` and `sha` to the full reviewed main
+   commit. Dispatch **Release build** to produce the candidate. After it
+   succeeds, set `run_id` to that run's ID. From the extension checkout:
 
    ```bash
-   gh run download <run-id> --name ostrilo-<version>
-   shasum -a 256 -c SHA256SUMS
-   gh attestation verify ostrilo-<version>-chrome.zip --repo macro88/ostrilo
-   gh attestation verify ostrilo-<version>-firefox.zip --repo macro88/ostrilo
-   gh attestation verify ostrilo-<version>-sources.zip --repo macro88/ostrilo
+   gh workflow run release.yml --repo macro88/ostrilo --ref main -f tag="$tag" -f candidate_sha="$sha"
+   # After the candidate run succeeds:
+   packet=$(mktemp -d)
+   gh run download "$run_id" --repo macro88/ostrilo --name "ostrilo-${tag#v}" --dir "$packet"
+   (cd "$packet" && shasum -a 256 -c SHA256SUMS)
+   archive="$packet/ostrilo-${tag#v}-chrome.zip"
+   shasum -a 256 "$archive"
+   gh attestation verify "$archive" --repo macro88/ostrilo \
+     --signer-workflow macro88/ostrilo/.github/workflows/release.yml --source-digest "$sha"
    ```
 
-3. Upload the Chrome archive to the Chrome Web Store and the Firefox and
-   sources archives to AMO, and attach all three with `SHA256SUMS` to the
-   GitHub Release.
+3. Once verification succeeds, extract the archive into an empty directory.
+   This headed smoke test loads those files with the pinned Playwright browser.
+   Each test uses its own browser profile and a disposable identity.
 
-Upload only archives from this workflow, never ones built on a developer
-machine. A tag cut before the workflow existed can be built by dispatching it
-with that tag.
+   ```bash
+   mkdir -p .output
+   unpacked=$(mktemp -d .output/chrome-mv3-package-XXXXXXXX)
+   unzip -q "$archive" -d "$unpacked"
+   OSTRILO_E2E_BUILD_MODE="${unpacked##*/chrome-mv3-}" OSTRILO_E2E_SKIP_BUILD=1 OSTRILO_E2E_HEADED=1 \
+     pnpm exec playwright test tests/e2e/quick-start.spec.ts tests/e2e/approval-flow.spec.ts \
+       --project=chromium-extension --workers=1 --retries=0 --output "$packet/results" \
+       --grep 'lands on Home|Deny returns|approving without remembering'
+   ```
+
+   For hands-on review, launch Chrome with a fresh user-data directory,
+   open `chrome://extensions`, enable Developer mode and choose **Load
+   unpacked** on that same directory. Exercise the changed feature. For a
+   vault or signer update, also test the public predecessor with a disposable
+   identity, then load the candidate with the same extension ID and profile.
+   Check unlock, identity and saved site rules. Record any change of ID as
+   a fresh install. Record the browser version, run ID, archive digest and
+   outcomes. A failed journey or changed candidate needs a fresh check.
+
+4. Once the package is accepted and GitHub publication is authorized, use
+   the SHA-256 recorded for that Chrome ZIP as `tested_chrome_sha256`.
+
+   ```bash
+   gh workflow run release.yml --repo macro88/ostrilo --ref main -f tag="$tag" \
+     -f candidate_sha="$sha" -f tested_chrome_sha256="$tested_chrome_sha256"
+   ```
+
+   CI verifies the rebuilt archives and checks the Chrome ZIP against the
+   accepted digest before creating the tag and GitHub release.
+   A SHA mismatch at dispatch, failed check or missing versioned changelog entry stops
+   publication. On interruption, inspect the run and the tag's SHA. A rerun
+   can reuse its own lightweight tag. If a draft already exists, compare its
+   target, notes and assets with the run before completing it. An existing
+   published release can be verified directly.
+5. Resolve the public tag to the approved commit. In a fresh download directory,
+   verify the files served by the versioned GitHub release.
+
+   ```bash
+   gh release download "$tag" --repo macro88/ostrilo
+   shasum -a 256 -c SHA256SUMS
+   for target in chrome firefox sources; do
+     gh attestation verify "ostrilo-${tag#v}-$target.zip" --repo macro88/ostrilo \
+       --signer-workflow macro88/ostrilo/.github/workflows/release.yml --source-digest "$sha" || exit 1
+   done
+   ```
+
+6. Give Matt the verified `ostrilo-X.Y.Z-chrome.zip` for upload to the existing
+   Chrome listing. The Firefox and sources ZIPs remain available on GitHub.
+   A later request for AMO submission can use these same verified archives.
 
 ### Reproducing a release
 
