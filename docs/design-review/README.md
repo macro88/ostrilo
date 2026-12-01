@@ -666,3 +666,12 @@ the captured extension page.
 Both runs completed with 84 screenshots and no skipped steps. The runner
 now photographs the two-site approval queue immediately after seeding it,
 before the requests can expire during the password-change checks.
+
+# Public relay lists
+
+Reviewed the production extension on 27 November 2026 in the light and Deep Ink themes. The populated vault held two keys and three local discovery relays.
+
+- In captures `31` and `31b`, switching keys changed the public list while the same three discovery relays stayed visible below it. The read/write controls aligned with their URLs. The private address kept its “Not used by Ostrilo” label in both themes.
+- The key without a published list showed the replacement warning directly above **Publish starter list**. The saved list showed a disabled **Publish relay list** until an edit. **Refresh** and **Add Relay** stayed secondary.
+- Full onboarding (`03`) and Quick start (`40`) both showed the checked publication choice above the create button. At 400 px its label wrapped to two lines without hiding either the checkbox or the action.
+- The screenshot runner waits for both lookup outcomes and captures them under browser network isolation. The production browser test also changes a read/write marker using the keyboard and verifies receipt at the local fixture relay.
