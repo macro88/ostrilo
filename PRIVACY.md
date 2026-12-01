@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective:** 3 November 2026 · **Applies to:** Ostrilo 0.10.0 and later
+This policy applies to Ostrilo 0.11.0. The [0.10.0 policy](https://github.com/macro88/ostrilo/blob/v0.10.0/PRIVACY.md) covers the previous release.
 
 Ostrilo is a browser extension that stores Nostr keys and signs Nostr events on
 your device. This policy covers what the extension stores, what it sends and
@@ -14,9 +14,9 @@ where it sends it.
   device. Websites receive your public key and signed events, never a private key.
 - The extension makes network connections to Nostr relays, which you choose. The
   defaults are `wss://relay.primal.net`, `wss://relay.damus.io` and `wss://nos.lol`.
-- It contacts an image host only when you upload a picture or banner, and only
-  after you choose the host and confirm. The hosts are named under "Images and
-  uploads" below.
+- When you save your profile with a picture or refresh that picture, Ostrilo
+  fetches it from its host for the header. Uploading a picture or banner sends
+  the file to the host you choose after you confirm. See [Images and uploads](#images-and-uploads).
 - Your settings, including the list of sites you have given permissions to,
   stay on this device. Browser sync copies only one preference: whether Ostrilo
   opens in the side panel. Your keys never leave the device.
@@ -27,14 +27,14 @@ Ostrilo keeps these records in browser extension storage on this device. The ses
 
 | Data | What it is |
 |---|---|
-| Encrypted vault | Your private keys, each encrypted with a key derived from your master password (Argon2id, AES-256-GCM). Without the password, the vault cannot be read. |
+| Encrypted vault | Ostrilo encrypts your private keys with AES-256-GCM. New vaults derive the encryption key from your master password with Argon2id. If you enable device unlock in Chrome, Ostrilo also stores a copy of the encryption key wrapped for your passkey and the credential ID. |
 | Public keys and key labels | Stored beside the encrypted keys so the vault can list them while locked. |
 | Activity log | For each request a site made: the time, the site's origin, the event kind, whether it was allowed or denied and, for a denial, why (you denied it, a saved rule, no answer in time, too many requests, a locked vault or an unreadable key), the key used, and the first 100 characters of the event's content. It keeps 50 entries by default, and at most 500. |
 | Session caches | The browser session holds public profiles and per-key relay lists, including read/write markers and event IDs. Each cache holds up to 50 keys and 256 KiB. Relay lists expire after an hour. |
 | Backup status | For each key you made in Ostrilo, whether you have backed it up: the key's internal ID, `pending` or `verified`, and the time. It holds no key material and no backup file, and it is stored apart from the vault. |
 | Profile picture copy | A 96 by 96 pixel copy of your own profile picture, at most 64 KB, kept for each key you made one for, with the address it came from and the time. The header shows it. See [Images and uploads](#images-and-uploads). |
 | Relay partition salt | A random value that decides which relay is asked about which of your keys. See [Relays](#what-is-sent-to-nostr-relays). |
-| Settings | Site permissions (each site's origin, trust level, per-event-kind rules and, for each of your keys, whether the site may read that key's public key), your relay addresses, the image upload endpoint, auto-lock and session-grant durations, the activity log size, theme, which key is active (an internal ID, not the key), and whether onboarding is complete. |
+| Settings | Site permissions (each site's origin, trust level, per-event-kind rules and, for each of your keys, whether the site may read that key's public key), your relay addresses, any image upload host you chose to remember, auto-lock and session-grant durations, the activity log size, theme, which key is active (an internal ID, not the key), and whether onboarding is complete. |
 
 Unlocked keys are held only in the extension's memory and are erased when the
 vault locks. Session storage, which the browser clears when it closes, holds the
@@ -61,6 +61,12 @@ use Ostrilo in more than one browser, you now set up each one separately.
 
 Private keys, public keys, the master password and the activity log have never
 been put in sync storage.
+
+If you enable device unlock in Chrome, your passkey provider keeps the
+credential and may sync it to your other devices. The encrypted vault and its
+wrapped encryption key stay in this browser profile. Ostrilo still asks for the
+master password after a browser restart, every 30 days, and before revealing or
+changing a key.
 
 ## What is sent to Nostr relays
 

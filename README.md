@@ -126,16 +126,20 @@ Ostrilo doesn't collect analytics or send data to the developer. Your settings,
 permissions and activity stay on this device. Only the preference for opening
 Ostrilo in a side panel syncs through your browser account.
 
-Ostrilo contacts your chosen relays to look up and publish profiles. Relays can
-see your public key and IP address. Websites decide where to publish the events
-Ostrilo signs for them.
+Ostrilo contacts relays to look up and publish profiles and public relay lists.
+A new key publishes its starter relay list by default. You can turn this off
+before creating the key. Imports and existing keys publish a list when you
+choose to do so in Settings. Relays can see your public key and IP address.
+Websites decide where to publish the events Ostrilo signs for them.
 
 Private keys are encrypted, but settings, profile records and activity logs
 aren't. Revealing or copying a key also puts it in memory or on the clipboard,
 where complete erasure can't be guaranteed. Ostrilo loads your own profile
 picture once, when you save your profile or press Refresh picture, and keeps a
 small local copy for the header; opening the popup, unlocking and switching keys
-never request an image. It doesn't upload images.
+never request an image. If you upload a picture or banner in Edit Profile, you
+choose a host and confirm. That host receives the image, your IP address and
+your public key.
 
 Read the [privacy policy](PRIVACY.md) for storage and network details, or
 [browser permissions](docs/extension-manifest.md) for why each permission is
@@ -143,7 +147,8 @@ needed.
 
 ## Roadmap
 
-Current version: [0.10.0](CHANGELOG.md).
+See the [changelog](CHANGELOG.md) for what's in this build and the
+[latest GitHub release](https://github.com/macro88/ostrilo/releases/latest) for downloads.
 
 | Feature | Status |
 | --- | --- |
